@@ -517,8 +517,8 @@ export const formsRegistry: FormDefinition[] = [
     modulo: 'Financeiro',
     layoutConfiguravel: true,
     campos: [
+      { campo: 'unidadeId', label: 'Unidade de Negócio', tamanhoPadrao: '4' },
       { campo: 'ano', label: 'Ano', tamanhoPadrao: '2' },
-      { campo: 'centroLucroId', label: 'Centro de Lucro', tamanhoPadrao: '4' },
       { campo: 'descricao', label: 'Descrição', tamanhoPadrao: '4' },
     ],
   },

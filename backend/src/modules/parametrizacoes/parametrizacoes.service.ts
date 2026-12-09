@@ -698,8 +698,22 @@ export class ParametrizacoesService {
 
   async listCentrosLucro(actor: SessionUser) {
     const tenantId = resolveTenantId(actor, actor.tenantId);
-    const rows = await this.repository.listCentrosLucro(tenantId);
-    return { data: rows.map((row) => mapCentro(row)!) };
+    const [rows, links] = await Promise.all([
+      this.repository.listCentrosLucro(tenantId),
+      this.repository.listCentroLucroUnidadesByTenant(tenantId),
+    ]);
+    const unidadeIdsByCentro = new Map<string, string[]>();
+    for (const link of links) {
+      const unidadeIds = unidadeIdsByCentro.get(link.centro_lucro_id) ?? [];
+      unidadeIds.push(link.unidade_negocio_id);
+      unidadeIdsByCentro.set(link.centro_lucro_id, unidadeIds);
+    }
+    return {
+      data: rows.map((row) => ({
+        ...mapCentro(row)!,
+        unidadeIds: unidadeIdsByCentro.get(row.id) ?? [],
+      })),
+    };
   }
 
   async getCentroLucro(actor: SessionUser, id: string) {

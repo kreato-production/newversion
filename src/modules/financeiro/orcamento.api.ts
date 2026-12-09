@@ -24,45 +24,59 @@ export type OrcamentoItem = {
 
 export type Orcamento = {
   id: string;
+  unidadeId: string | null;
+  unidadeNome: string;
   ano: number;
-  centroLucroId: string;
-  centroLucroNome: string;
   descricao: string;
   total: number;
 };
 
-export type OrcamentoComItens = Orcamento & { itens: OrcamentoItem[] };
+export type OrcamentoCentroValor = {
+  id: string;
+  tenantId: string;
+  orcamentoId: string;
+  centroLucroId: string;
+  jan: number;
+  fev: number;
+  mar: number;
+  abr: number;
+  mai: number;
+  jun: number;
+  jul: number;
+  ago: number;
+  set: number;
+  out: number;
+  nov: number;
+  dez: number;
+};
+
+export type OrcamentoComCentros = Orcamento & { valores: OrcamentoCentroValor[] };
 
 export type SaveOrcamentoInput = {
   id?: string;
+  unidadeId: string;
   ano: number;
-  centroLucroId: string;
   descricao?: string;
 };
 
-export type SaveOrcamentoItemInput = {
-  id?: string;
-  categoria: 'recursos_tecnicos' | 'equipamentos' | 'despesas';
-  itemNome: string;
-  recursoId?: string | null;
-  jan?: number;
-  fev?: number;
-  mar?: number;
-  abr?: number;
-  mai?: number;
-  jun?: number;
-  jul?: number;
-  ago?: number;
-  set?: number;
-  out?: number;
-  nov?: number;
-  dez?: number;
+export type SaveOrcamentoCentroValorInput = {
+  jan: number;
+  fev: number;
+  mar: number;
+  abr: number;
+  mai: number;
+  jun: number;
+  jul: number;
+  ago: number;
+  set: number;
+  out: number;
+  nov: number;
+  dez: number;
 };
 
 export type OrcamentoListResponse = { data: Orcamento[]; total: number };
 
-export type OrcamentoTotalPorCentro = {
-  centroLucroId: string;
+export type OrcamentoTotalAnual = {
   jan: number;
   fev: number;
   mar: number;
@@ -79,7 +93,7 @@ export type OrcamentoTotalPorCentro = {
 };
 
 export type OrcamentoItemResumo = {
-  centroLucroId: string;
+  categoria: string;
   itemNome: string;
   jan: number;
   fev: number;
@@ -105,19 +119,27 @@ export class ApiOrcamentoRepository {
     return apiRequest(`/orcamento?${qs.toString()}`);
   }
 
-  listByAno(ano: number): Promise<Orcamento[]> {
-    return apiRequest(`/orcamento/por-ano?ano=${ano}`);
+  listLegado(): Promise<Orcamento[]> {
+    return apiRequest('/orcamento/legado');
   }
 
-  listTotaisPorAno(ano: number): Promise<OrcamentoTotalPorCentro[]> {
-    return apiRequest(`/orcamento/totais-por-ano?ano=${ano}`);
+  listByAno(ano: number, unidadeId?: string): Promise<Orcamento[]> {
+    const qs = new URLSearchParams({ ano: String(ano) });
+    if (unidadeId) qs.set('unidadeId', unidadeId);
+    return apiRequest(`/orcamento/por-ano?${qs}`);
+  }
+
+  listTotaisPorAno(ano: number, unidadeId?: string): Promise<OrcamentoTotalAnual | null> {
+    const qs = new URLSearchParams({ ano: String(ano) });
+    if (unidadeId) qs.set('unidadeId', unidadeId);
+    return apiRequest(`/orcamento/totais-por-ano?${qs}`);
   }
 
   listItensPorAno(ano: number): Promise<OrcamentoItemResumo[]> {
     return apiRequest(`/orcamento/itens-por-ano?ano=${ano}`);
   }
 
-  getById(id: string): Promise<OrcamentoComItens> {
+  getById(id: string): Promise<OrcamentoComCentros> {
     return apiRequest(`/orcamento/${id}`);
   }
 
@@ -135,24 +157,22 @@ export class ApiOrcamentoRepository {
     return apiRequest(`/orcamento/${id}`, { method: 'DELETE' });
   }
 
-  listItens(orcamentoId: string): Promise<OrcamentoItem[]> {
-    return apiRequest(`/orcamento/${orcamentoId}/itens`);
+  listLegacyItens(orcamentoId: string): Promise<OrcamentoItem[]> {
+    return apiRequest(`/orcamento/legado/${orcamentoId}/itens`);
   }
 
-  saveItem(orcamentoId: string, input: SaveOrcamentoItemInput): Promise<OrcamentoItem> {
-    if (input.id) {
-      return apiRequest(`/orcamento/${orcamentoId}/itens/${input.id}`, {
-        method: 'PUT',
-        body: JSON.stringify(input),
-      });
-    }
-    return apiRequest(`/orcamento/${orcamentoId}/itens`, {
-      method: 'POST',
+  listCentroValores(orcamentoId: string): Promise<OrcamentoCentroValor[]> {
+    return apiRequest(`/orcamento/${orcamentoId}/centros`);
+  }
+
+  saveCentroValor(
+    orcamentoId: string,
+    centroLucroId: string,
+    input: SaveOrcamentoCentroValorInput,
+  ): Promise<OrcamentoCentroValor> {
+    return apiRequest(`/orcamento/${orcamentoId}/centros/${centroLucroId}`, {
+      method: 'PUT',
       body: JSON.stringify(input),
     });
-  }
-
-  removeItem(orcamentoId: string, itemId: string): Promise<void> {
-    return apiRequest(`/orcamento/${orcamentoId}/itens/${itemId}`, { method: 'DELETE' });
   }
 }

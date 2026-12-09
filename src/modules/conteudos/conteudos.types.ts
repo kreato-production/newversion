@@ -23,6 +23,7 @@ export interface Conteudo {
   frequenciaDataFim?: string;
   frequenciaDiasSemana?: number[];
   orcamento?: number;
+  etapas?: ConteudoEtapa[];
 }
 
 export interface ConteudoInput {
@@ -47,6 +48,32 @@ export interface ConteudoInput {
   frequenciaDataFim?: string;
   frequenciaDiasSemana?: number[];
   orcamento?: number;
+  etapas?: ConteudoEtapa[];
+}
+
+export interface ConteudoRecursoAlocado {
+  recursoId: string;
+  quantidade: number;
+  de: string;
+  ate: string;
+}
+
+export interface ConteudoAtividade {
+  id: string;
+  nome: string;
+  horaInicio: string;
+  horaFim: string;
+  duracaoMinutos: number;
+  recursosTecnicos: ConteudoRecursoAlocado[];
+  equipamentos: ConteudoRecursoAlocado[];
+  espacos: ConteudoRecursoAlocado[];
+}
+
+export interface ConteudoEtapa {
+  id: string;
+  nome: string;
+  cor: string;
+  atividades: ConteudoAtividade[];
 }
 
 export interface ConteudoFormOptions {

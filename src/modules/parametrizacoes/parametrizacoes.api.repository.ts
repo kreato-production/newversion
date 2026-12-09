@@ -112,6 +112,7 @@ export type CentroLucroApiItem = {
   descricao: string;
   status: 'Ativo' | 'Inativo';
   parentId: string | null;
+  unidadeIds?: string[];
   traducoes?: Record<string, string> | null;
   dataCadastro: string;
   usuarioCadastro: string;

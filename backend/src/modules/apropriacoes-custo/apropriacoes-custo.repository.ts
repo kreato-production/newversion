@@ -6,6 +6,8 @@ export type CostAggRow = {
   centroLucroNome: string | null;
   unidadeId: string | null;
   unidadeNome: string | null;
+  programaId: string | null;
+  programaNome: string | null;
   recursoNome: string;
   custo: number;
 };
@@ -14,6 +16,7 @@ export type ApropriacaoCustoOptions = {
   ano: number;
   centroLucroId?: string | null;
   unidadeId?: string | null;
+  programaId?: string | null;
 };
 
 type RawRow = {
@@ -22,6 +25,8 @@ type RawRow = {
   centro_lucro_nome: string | null;
   unidade_id: string | null;
   unidade_nome: string | null;
+  programa_id: string | null;
+  programa_nome: string | null;
   recurso_nome: string | null;
   custo: string | number | null;
 };
@@ -39,6 +44,8 @@ function mapRow(row: RawRow): CostAggRow {
     centroLucroNome: row.centro_lucro_nome,
     unidadeId: row.unidade_id,
     unidadeNome: row.unidade_nome,
+    programaId: row.programa_id,
+    programaNome: row.programa_nome,
     recursoNome: row.recurso_nome || 'Sem Classificação',
     custo: toNum(row.custo),
   };
@@ -46,8 +53,9 @@ function mapRow(row: RawRow): CostAggRow {
 
 export interface ApropriacoesCustoRepository {
   aggregateCosts(tenantId: string, opts: ApropriacaoCustoOptions): Promise<CostAggRow[]>;
-  listCentrosLucro(tenantId: string): Promise<Array<{ id: string; nome: string }>>;
+  listCentrosLucro(tenantId: string): Promise<Array<{ id: string; nome: string; parentId: string | null }>>;
   listUnidades(tenantId: string): Promise<Array<{ id: string; nome: string }>>;
+  listProgramas(tenantId: string): Promise<Array<{ id: string; nome: string }>>;
 }
 
 export class PrismaApropriacoesCustoRepository implements ApropriacoesCustoRepository {
@@ -79,10 +87,12 @@ export class PrismaApropriacoesCustoRepository implements ApropriacoesCustoRepos
     // centroLucro stores the centro's name (not id) — join by nome
     const clWhere = opts.centroLucroId ? `AND cl.id = '${safe(opts.centroLucroId)}'` : '';
     const unWhere = opts.unidadeId ? `AND g."unidadeNegocioId" = '${safe(opts.unidadeId)}'` : '';
+    const prWhere = opts.programaId ? `AND g."programaId" = '${safe(opts.programaId)}'` : '';
 
     const commonGravJoins = `
       LEFT JOIN centros_lucro cl ON cl.nome = g."centroLucro"
       LEFT JOIN "UnidadeNegocio" un ON un.id = g."unidadeNegocioId"
+      LEFT JOIN "Programa" p ON p.id = g."programaId"
     `;
 
     const parts: RawRow[][] = [];
@@ -94,6 +104,7 @@ export class PrismaApropriacoesCustoRepository implements ApropriacoesCustoRepos
           EXTRACT(MONTH FROM g."dataPrevista")::int AS mes,
           cl.id AS centro_lucro_id, cl.nome AS centro_lucro_nome,
           un.id::text AS unidade_id, un.nome AS unidade_nome,
+          p.id AS programa_id, p.nome AS programa_nome,
           rf.nome AS recurso_nome,
           SUM(COALESCE(gerf.valor_com_desconto, gerf.valor_total, 0)) AS custo
         FROM gravacao_espaco_recursos_fisicos gerf
@@ -104,8 +115,8 @@ export class PrismaApropriacoesCustoRepository implements ApropriacoesCustoRepos
         WHERE gerf.tenant_id = '${st}'
           AND g."dataPrevista" IS NOT NULL
           AND EXTRACT(YEAR FROM g."dataPrevista") = ${ano}
-          ${clWhere} ${unWhere}
-        GROUP BY 1, cl.id, cl.nome, un.id, un.nome, rf.nome
+          ${clWhere} ${unWhere} ${prWhere}
+        GROUP BY 1, cl.id, cl.nome, un.id, un.nome, p.id, p.nome, rf.nome
       `);
       parts.push(rows);
     }
@@ -117,6 +128,7 @@ export class PrismaApropriacoesCustoRepository implements ApropriacoesCustoRepos
           EXTRACT(MONTH FROM g."dataPrevista")::int AS mes,
           cl.id AS centro_lucro_id, cl.nome AS centro_lucro_nome,
           un.id::text AS unidade_id, un.nome AS unidade_nome,
+          p.id AS programa_id, p.nome AS programa_nome,
           rt.nome AS recurso_nome,
           SUM(COALESCE(gert.valor_com_desconto, gert.valor_total, 0)) AS custo
         FROM gravacao_espaco_recursos_tecnicos gert
@@ -127,8 +139,8 @@ export class PrismaApropriacoesCustoRepository implements ApropriacoesCustoRepos
         WHERE gert.tenant_id = '${st}'
           AND g."dataPrevista" IS NOT NULL
           AND EXTRACT(YEAR FROM g."dataPrevista") = ${ano}
-          ${clWhere} ${unWhere}
-        GROUP BY 1, cl.id, cl.nome, un.id, un.nome, rt.nome
+          ${clWhere} ${unWhere} ${prWhere}
+        GROUP BY 1, cl.id, cl.nome, un.id, un.nome, p.id, p.nome, rt.nome
       `);
       parts.push(rows);
     }
@@ -148,6 +160,7 @@ export class PrismaApropriacoesCustoRepository implements ApropriacoesCustoRepos
           EXTRACT(MONTH FROM g."dataPrevista")::int AS mes,
           cl.id AS centro_lucro_id, cl.nome AS centro_lucro_nome,
           un.id::text AS unidade_id, un.nome AS unidade_nome,
+          p.id AS programa_id, p.nome AS programa_nome,
           TRIM(rh.nome || ' ' || COALESCE(rh.sobrenome, '')) AS recurso_nome,
           SUM((${horaCalc}) * COALESCE(rh.custo_hora, 0)) AS custo
         FROM gravacao_recursos gr
@@ -159,8 +172,8 @@ export class PrismaApropriacoesCustoRepository implements ApropriacoesCustoRepos
           AND gr.hora_inicio IS NOT NULL AND gr.hora_fim IS NOT NULL
           AND g."dataPrevista" IS NOT NULL
           AND EXTRACT(YEAR FROM g."dataPrevista") = ${ano}
-          ${clWhere} ${unWhere}
-        GROUP BY 1, cl.id, cl.nome, un.id, un.nome, rh.nome, rh.sobrenome
+          ${clWhere} ${unWhere} ${prWhere}
+        GROUP BY 1, cl.id, cl.nome, un.id, un.nome, p.id, p.nome, rh.nome, rh.sobrenome
       `);
       parts.push(rhRows);
 
@@ -169,6 +182,7 @@ export class PrismaApropriacoesCustoRepository implements ApropriacoesCustoRepos
           EXTRACT(MONTH FROM g."dataPrevista")::int AS mes,
           cl.id AS centro_lucro_id, cl.nome AS centro_lucro_nome,
           un.id::text AS unidade_id, un.nome AS unidade_nome,
+          p.id AS programa_id, p.nome AS programa_nome,
           rf.nome AS recurso_nome,
           SUM((${horaCalc}) * COALESCE(rf.custo_hora, 0)) AS custo
         FROM gravacao_recursos gr
@@ -180,8 +194,8 @@ export class PrismaApropriacoesCustoRepository implements ApropriacoesCustoRepos
           AND gr.hora_inicio IS NOT NULL AND gr.hora_fim IS NOT NULL
           AND g."dataPrevista" IS NOT NULL
           AND EXTRACT(YEAR FROM g."dataPrevista") = ${ano}
-          ${clWhere} ${unWhere}
-        GROUP BY 1, cl.id, cl.nome, un.id, un.nome, rf.nome
+          ${clWhere} ${unWhere} ${prWhere}
+        GROUP BY 1, cl.id, cl.nome, un.id, un.nome, p.id, p.nome, rf.nome
       `);
       parts.push(rfRows);
     }
@@ -193,6 +207,7 @@ export class PrismaApropriacoesCustoRepository implements ApropriacoesCustoRepos
           EXTRACT(MONTH FROM g."dataPrevista")::int AS mes,
           cl.id AS centro_lucro_id, cl.nome AS centro_lucro_nome,
           un.id::text AS unidade_id, un.nome AS unidade_nome,
+          p.id AS programa_id, p.nome AS programa_nome,
           COALESCE(fs.nome, 'Terceiros') AS recurso_nome,
           SUM(COALESCE(gt.valor::numeric, 0)) AS custo
         FROM gravacao_terceiros gt
@@ -202,8 +217,8 @@ export class PrismaApropriacoesCustoRepository implements ApropriacoesCustoRepos
         WHERE gt.tenant_id = '${st}'
           AND g."dataPrevista" IS NOT NULL
           AND EXTRACT(YEAR FROM g."dataPrevista") = ${ano}
-          ${clWhere} ${unWhere}
-        GROUP BY 1, cl.id, cl.nome, un.id, un.nome, fs.nome
+          ${clWhere} ${unWhere} ${prWhere}
+        GROUP BY 1, cl.id, cl.nome, un.id, un.nome, p.id, p.nome, fs.nome
       `);
       parts.push(rows);
     }
@@ -215,6 +230,7 @@ export class PrismaApropriacoesCustoRepository implements ApropriacoesCustoRepos
           EXTRACT(MONTH FROM g."dataPrevista")::int AS mes,
           cl.id AS centro_lucro_id, cl.nome AS centro_lucro_nome,
           un.id::text AS unidade_id, un.nome AS unidade_nome,
+          p.id AS programa_id, p.nome AS programa_nome,
           'Despesas' AS recurso_nome,
           SUM(COALESCE(gd.valor, 0)) AS custo
         FROM gravacao_despesas gd
@@ -223,8 +239,8 @@ export class PrismaApropriacoesCustoRepository implements ApropriacoesCustoRepos
         WHERE gd.tenant_id = '${st}'
           AND g."dataPrevista" IS NOT NULL
           AND EXTRACT(YEAR FROM g."dataPrevista") = ${ano}
-          ${clWhere} ${unWhere}
-        GROUP BY 1, cl.id, cl.nome, un.id, un.nome
+          ${clWhere} ${unWhere} ${prWhere}
+        GROUP BY 1, cl.id, cl.nome, un.id, un.nome, p.id, p.nome
       `);
       parts.push(rows);
     }
@@ -243,6 +259,8 @@ export class PrismaApropriacoesCustoRepository implements ApropriacoesCustoRepos
           cl.nome AS centro_lucro_nome,
           un.id::text AS unidade_id,
           un.nome AS unidade_nome,
+          NULL::text AS programa_id,
+          NULL::text AS programa_nome,
           COALESCE(item->>'fornecedorNome', 'Fornecedor') AS recurso_nome,
           SUM(COALESCE((item->>'valor')::numeric, 0)) AS custo
         FROM gestao_eventos ge
@@ -262,9 +280,9 @@ export class PrismaApropriacoesCustoRepository implements ApropriacoesCustoRepos
     return parts.flat().map(mapRow);
   }
 
-  async listCentrosLucro(tenantId: string): Promise<Array<{ id: string; nome: string }>> {
-    const rows = await prisma.$queryRawUnsafe<Array<{ id: string; nome: string }>>(
-      `SELECT id, nome FROM centros_lucro WHERE tenant_id = $1 ORDER BY nome`,
+  async listCentrosLucro(tenantId: string): Promise<Array<{ id: string; nome: string; parentId: string | null }>> {
+    const rows = await prisma.$queryRawUnsafe<Array<{ id: string; nome: string; parentId: string | null }>>(
+      `SELECT id, nome, parent_id AS "parentId" FROM centros_lucro WHERE tenant_id = $1 ORDER BY nome`,
       tenantId,
     );
     return rows;
@@ -273,6 +291,14 @@ export class PrismaApropriacoesCustoRepository implements ApropriacoesCustoRepos
   async listUnidades(tenantId: string): Promise<Array<{ id: string; nome: string }>> {
     const rows = await prisma.$queryRawUnsafe<Array<{ id: string; nome: string }>>(
       `SELECT id::text as id, nome FROM "UnidadeNegocio" WHERE "tenantId" = $1 ORDER BY nome`,
+      tenantId,
+    );
+    return rows;
+  }
+
+  async listProgramas(tenantId: string): Promise<Array<{ id: string; nome: string }>> {
+    const rows = await prisma.$queryRawUnsafe<Array<{ id: string; nome: string }>>(
+      `SELECT id, nome FROM "Programa" WHERE "tenantId" = $1 ORDER BY nome`,
       tenantId,
     );
     return rows;

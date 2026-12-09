@@ -15,15 +15,11 @@ const OrcamentoForm = ({ id }: { id?: string }) => (
     // Same permission the API enforces on POST / PUT /orcamento.
     permission={['Financeiro', 'Orçamento']}
     newTitle="Novo Orçamento"
-    editTitle={(record) =>
-      record
-        ? `Orçamento ${record.ano} — ${record.centroLucroNome || ''}`.trim()
-        : 'Editar Orçamento'
-    }
+    editTitle={(record) => (record ? `Orçamento ${record.ano}` : 'Editar Orçamento')}
     description={(isEditing) =>
       isEditing
-        ? 'Os itens são salvos linha a linha; o botão Salvar grava o cabeçalho.'
-        : 'Depois de salvar, abra o orçamento para lançar os itens.'
+        ? 'As previsões mensais são salvas por centro; o botão Salvar atualiza o cabeçalho.'
+        : 'Depois de salvar, informe os valores mensais nos centros de custo da unidade.'
     }
     notFoundTitle="Orçamento não encontrado"
     load={(recordId) => repository.getById(recordId)}

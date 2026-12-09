@@ -29,6 +29,7 @@ import type {
   RecursoHumano,
   RecursoHumanoOcupacao,
 } from '@/modules/recursos-humanos/recursos-humanos.types';
+import { escalaAplicaNoDia } from '@/modules/recursos-humanos/recursos-humanos.availability';
 import { ApiRecursosTecnicosRepository } from '@/modules/recursos-tecnicos/recursos-tecnicos.api.repository';
 import type { RecursoTecnico } from '@/modules/recursos-tecnicos/recursos-tecnicos.types';
 import { cn } from '@/lib/utils';
@@ -141,13 +142,7 @@ const isWeekendDay = (dayStr: string): boolean => {
 };
 
 const rhDayAvailable = (rh: RecursoHumano, dayStr: string): boolean => {
-  const dow = new Date(`${dayStr}T12:00:00`).getDay();
-  return (rh.escalas || []).some(
-    (e) =>
-      e.dataInicio <= dayStr &&
-      e.dataFim >= dayStr &&
-      (e.diasSemana || [1, 2, 3, 4, 5]).includes(dow),
-  );
+  return (rh.escalas || []).some((escala) => escalaAplicaNoDia(escala, dayStr));
 };
 
 const rhDayOff = (rh: RecursoHumano, dayStr: string): boolean => {
@@ -434,12 +429,8 @@ const RequisicoesTab = ({ dateStart, dateEnd, onSaveComplete }: RequisicoesTabPr
       let totalMinutes = 0;
       for (const dayStr of daysArray) {
         if (rhDayOff(rh, dayStr)) continue;
-        const dow = new Date(`${dayStr}T12:00:00`).getDay();
-        const escalasNoDia = (rh.escalas || []).filter(
-          (e) =>
-            e.dataInicio <= dayStr &&
-            e.dataFim >= dayStr &&
-            (e.diasSemana || [1, 2, 3, 4, 5]).includes(dow),
+        const escalasNoDia = (rh.escalas || []).filter((escala) =>
+          escalaAplicaNoDia(escala, dayStr),
         );
         const minutosEscala = escalasNoDia.reduce(
           (sum, e) => sum + minutos(e.horaInicio, e.horaFim),

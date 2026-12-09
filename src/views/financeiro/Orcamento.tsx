@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Separator } from '@/components/ui/separator';
 import { PageHeader, SearchBar, DataCard, EmptyState } from '@/components/shared/PageComponents';
 import { ListActionBar } from '@/components/shared/ListActionBar';
@@ -42,7 +43,11 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { ApiUnidadesRepository } from '@/modules/unidades/unidades.api.repository';
 import type { UnidadeNegocio } from '@/modules/unidades/unidades.types';
 import { formatCurrency as fmtCurrency } from '@/lib/currencies';
-import { ApiOrcamentoRepository, type Orcamento } from '@/modules/financeiro/orcamento.api';
+import {
+  ApiOrcamentoRepository,
+  type Orcamento,
+  type OrcamentoItem,
+} from '@/modules/financeiro/orcamento.api';
 import { useFormListStyle } from '@/hooks/useFormListStyle';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -52,8 +57,8 @@ const unidadesRepo = new ApiUnidadesRepository();
 
 const STORAGE_KEY = 'kreato_orcamento_table';
 const COLUMN_CONFIG: ColumnConfig[] = [
+  { key: 'unidadeNome', label: 'Unidade de Negócio', required: true, defaultVisible: true },
   { key: 'ano', label: 'Ano', required: true, defaultVisible: true },
-  { key: 'centroLucroNome', label: 'Centro de Lucro', required: true, defaultVisible: true },
   { key: 'descricao', label: 'Descrição', required: false, defaultVisible: true },
   { key: 'total', label: 'Total', required: false, defaultVisible: true },
   { key: 'actions', label: 'Ações', required: true },
@@ -83,7 +88,7 @@ function OrcamentoCard({
           <TrendingUp className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
           <div className="min-w-0 flex-1">
             <p className="font-medium text-sm truncate">
-              {item.centroLucroNome || item.centroLucroId}
+              Orçamento {item.ano} — {item.unidadeNome}
             </p>
             {item.descricao && (
               <p className="text-xs text-muted-foreground truncate">{item.descricao}</p>
@@ -140,7 +145,8 @@ function OrcamentoDetailPanel({
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="font-semibold text-base">{item.centroLucroNome || item.centroLucroId}</h3>
+        <h3 className="font-semibold text-base">Orçamento {item.ano}</h3>
+        <p className="text-sm text-muted-foreground">{item.unidadeNome}</p>
         <Badge variant="outline" className="mt-1">
           {item.ano}
         </Badge>
@@ -158,7 +164,7 @@ function OrcamentoDetailPanel({
       <div className="flex flex-col gap-2">
         <Button size="sm" onClick={onOpenItems} className="w-full justify-start gap-2">
           <TrendingUp className="h-3.5 w-3.5" />
-          Editar itens do orçamento
+          Editar valores por centro de custo
         </Button>
         <div className="flex gap-2">
           <Button size="sm" variant="outline" onClick={onEdit} className="flex-1 gap-1.5">
@@ -178,6 +184,109 @@ function OrcamentoDetailPanel({
   );
 }
 
+const LEGACY_MONTHS = [
+  ['jan', 'Jan'],
+  ['fev', 'Fev'],
+  ['mar', 'Mar'],
+  ['abr', 'Abr'],
+  ['mai', 'Mai'],
+  ['jun', 'Jun'],
+  ['jul', 'Jul'],
+  ['ago', 'Ago'],
+  ['set', 'Set'],
+  ['out', 'Out'],
+  ['nov', 'Nov'],
+  ['dez', 'Dez'],
+] as const;
+
+function OrcamentoLegadoDialog({
+  orcamento,
+  onClose,
+}: {
+  orcamento: Orcamento | null;
+  onClose: () => void;
+}) {
+  const [itens, setItens] = useState<OrcamentoItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!orcamento) return;
+    setLoading(true);
+    setError(null);
+    void repo
+      .listLegacyItens(orcamento.id)
+      .then((data) => {
+        if (active) setItens(data);
+      })
+      .catch((cause: unknown) => {
+        if (!active) return;
+        console.error('Error loading legacy budget items:', cause);
+        setError(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [orcamento]);
+
+  return (
+    <Dialog open={!!orcamento} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-[95vw] overflow-x-auto">
+        <DialogHeader>
+          <DialogTitle>Histórico global — {orcamento?.ano}</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          Este orçamento antigo não foi atribuído a uma unidade nem a centros de custo.
+        </p>
+        {loading ? (
+          <div className="flex justify-center py-8">
+            <Loader2 className="h-6 w-6 animate-spin" />
+          </div>
+        ) : error ? (
+          <p className="text-sm text-destructive">Erro ao carregar histórico: {error}</p>
+        ) : itens.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Não havia itens lançados neste orçamento.</p>
+        ) : (
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b bg-muted/40">
+                <th className="px-3 py-2 text-left">Categoria / Item</th>
+                {LEGACY_MONTHS.map(([, label]) => (
+                  <th key={label} className="px-1 py-2 text-right text-xs">
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {itens.map((item) => (
+                <tr key={item.id} className="border-b">
+                  <td className="px-3 py-2">
+                    <span className="block text-xs text-muted-foreground">{item.categoria}</span>
+                    <span>{item.itemNome}</span>
+                  </td>
+                  {LEGACY_MONTHS.map(([key, label]) => (
+                    <td key={label} className="px-1 py-2 text-right text-xs tabular-nums">
+                      {new Intl.NumberFormat('pt-BR', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      }).format(item[key])}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 // ─── Main view ────────────────────────────────────────────────────────────────
 
 const Orcamento = () => {
@@ -186,8 +295,10 @@ const Orcamento = () => {
   const { toast } = useToast();
 
   const [list, setList] = useState<Orcamento[]>([]);
+  const [legacyList, setLegacyList] = useState<Orcamento[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [moeda, setMoeda] = useState('BRL');
+  const [moedasPorUnidade, setMoedasPorUnidade] = useState<Record<string, string>>({});
 
   const [search, setSearch] = useState('');
   const [filterAno, setFilterAno] = useState<string>('todos');
@@ -202,6 +313,7 @@ const Orcamento = () => {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const [selectedItem, setSelectedItem] = useState<Orcamento | null>(null);
+  const [selectedLegacy, setSelectedLegacy] = useState<Orcamento | null>(null);
 
   const { mode, setMode, visibleColumnKeys, toggleColumn, resetColumns, optionalColumns } =
     useListingView({ storageKey: STORAGE_KEY, columns: COLUMN_CONFIG });
@@ -210,11 +322,16 @@ const Orcamento = () => {
   const load = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [{ data }, unidades] = await Promise.all([
+      const [{ data }, unidades, legacy] = await Promise.all([
         repo.list({ limit: 500 }),
         unidadesRepo.list().catch((): UnidadeNegocio[] => []),
+        repo.listLegado(),
       ]);
       setList(data);
+      setLegacyList(legacy);
+      setMoedasPorUnidade(
+        Object.fromEntries(unidades.map((unidade) => [unidade.id, unidade.moeda || 'BRL'])),
+      );
       if (unidades.length > 0 && unidades[0].moeda) setMoeda(unidades[0].moeda);
     } catch {
       toast({ title: 'Erro ao carregar orçamentos', variant: 'destructive' });
@@ -238,8 +355,8 @@ const Orcamento = () => {
       const matchAno = filterAno === 'todos' || String(o.ano) === filterAno;
       const matchSearch =
         !term ||
-        (o.centroLucroNome ?? '').toLowerCase().includes(term) ||
         String(o.ano).includes(term) ||
+        o.unidadeNome.toLowerCase().includes(term) ||
         (o.descricao ?? '').toLowerCase().includes(term);
       return matchAno && matchSearch;
     });
@@ -261,8 +378,15 @@ const Orcamento = () => {
 
   // The items are edited on the orçamento page too.
   const openDetail = (o: Orcamento) => openEdit(o);
+  const currencyFor = (item: Orcamento) =>
+    (item.unidadeId && moedasPorUnidade[item.unidadeId]) || moeda;
 
   const columns: Column<Orcamento & { actions?: never }>[] = [
+    {
+      key: 'unidadeNome',
+      label: 'Unidade de Negócio',
+      render: (item) => <span className="text-sm">{item.unidadeNome}</span>,
+    },
     {
       key: 'ano',
       label: 'Ano',
@@ -273,15 +397,6 @@ const Orcamento = () => {
         <Badge variant="outline" className="text-xs">
           {item.ano}
         </Badge>
-      ),
-    },
-    {
-      key: 'centroLucroNome',
-      label: 'Centro de Lucro',
-      groupable: true,
-      groupValue: (item) => item.centroLucroNome || item.centroLucroId || '(Sem centro)',
-      render: (item) => (
-        <span className="font-medium">{item.centroLucroNome || item.centroLucroId}</span>
       ),
     },
     {
@@ -299,7 +414,7 @@ const Orcamento = () => {
         <span
           className={`text-sm font-medium tabular-nums ${item.total > 0 ? 'text-foreground' : 'text-muted-foreground'}`}
         >
-          {item.total > 0 ? fmtCurrency(item.total, moeda) : '-'}
+          {item.total > 0 ? fmtCurrency(item.total, currencyFor(item)) : '-'}
         </span>
       ),
     },
@@ -315,7 +430,7 @@ const Orcamento = () => {
             variant="ghost"
             className="h-7 w-7"
             onClick={() => openDetail(item)}
-            title="Ver itens"
+            title="Ver valores por centro de custo"
           >
             <TrendingUp className="h-3.5 w-3.5" />
           </Button>
@@ -411,7 +526,7 @@ const Orcamento = () => {
                   onEdit={() => openEdit(item)}
                   onDelete={() => setDeletingId(item.id)}
                   onDetail={() => openDetail(item)}
-                  moeda={moeda}
+                  moeda={currencyFor(item)}
                 />
               )}
             />
@@ -427,7 +542,7 @@ const Orcamento = () => {
               renderRow={(item, isSelected) => (
                 <div className={isSelected ? 'opacity-100' : ''}>
                   <p className="font-medium text-sm truncate">
-                    {item.centroLucroNome || item.centroLucroId}
+                    Orçamento {item.ano} — {item.unidadeNome}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {item.ano}
@@ -448,12 +563,46 @@ const Orcamento = () => {
         </DataCard>
       )}
 
+      {!isLoading && legacyList.length > 0 && (
+        <Card className="mt-4">
+          <CardHeader className="pb-2">
+            <h2 className="font-semibold">Histórico global anterior</h2>
+            <p className="text-sm text-muted-foreground">
+              Orçamentos antigos preservados sem atribuição a uma unidade ou centro de custo.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {legacyList.map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-2 border-b py-2 last:border-0"
+              >
+                <div>
+                  <p className="font-medium">Orçamento global {item.ano}</p>
+                  {item.descricao && (
+                    <p className="text-xs text-muted-foreground">{item.descricao}</p>
+                  )}
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="text-sm tabular-nums">{fmtCurrency(item.total, moeda)}</span>
+                  <Button variant="outline" size="sm" onClick={() => setSelectedLegacy(item)}>
+                    Ver histórico
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      <OrcamentoLegadoDialog orcamento={selectedLegacy} onClose={() => setSelectedLegacy(null)} />
+
       <AlertDialog open={!!deletingId} onOpenChange={(v) => !v && setDeletingId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remover orçamento?</AlertDialogTitle>
             <AlertDialogDescription>
-              Todos os itens do orçamento serão removidos. Esta ação não pode ser desfeita.
+              Todas as previsões por centro serão removidas. Esta ação não pode ser desfeita.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

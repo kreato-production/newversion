@@ -114,7 +114,33 @@ describe('ConteudoFormBody', () => {
 
   it('submits the record fields with its id', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<ConteudoFormBody formId="ct" data={CONTEUDO} readOnly={false} onSubmit={onSubmit} />);
+    const etapas: NonNullable<Conteudo['etapas']> = [
+      {
+        id: 'etapa-1',
+        nome: 'Preparação',
+        cor: '#6366f1',
+        atividades: [
+          {
+            id: 'atividade-1',
+            nome: 'Montagem',
+            horaInicio: '08:00',
+            horaFim: '09:00',
+            duracaoMinutos: 60,
+            recursosTecnicos: [],
+            equipamentos: [],
+            espacos: [],
+          },
+        ],
+      },
+    ];
+    render(
+      <ConteudoFormBody
+        formId="ct"
+        data={{ ...CONTEUDO, etapas }}
+        readOnly={false}
+        onSubmit={onSubmit}
+      />,
+    );
 
     expect(screen.getByDisplayValue('Novela das 9')).toBeInTheDocument();
     submit('ct');
@@ -127,6 +153,7 @@ describe('ConteudoFormBody', () => {
       centroLucro: 'Dramaturgia',
       unidadeNegocioId: 'un1',
       orcamento: 5000,
+      etapas,
     });
   });
 

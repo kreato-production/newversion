@@ -10,6 +10,7 @@ import {
   ChevronDown,
   FolderTree,
   Loader2,
+  AlertTriangle,
 } from 'lucide-react';
 import { NewButton } from '@/components/shared/NewButton';
 import { Badge } from '@/components/ui/badge';
@@ -165,6 +166,15 @@ const CentrosLucro = () => {
               {item.codigoExterno && (
                 <span className="text-xs text-muted-foreground font-mono">
                   [{item.codigoExterno}]
+                </span>
+              )}
+              {item.unidadeIds?.length === 0 && (
+                <span
+                  role="img"
+                  aria-label="Sem unidade de negócio associada"
+                  title="Sem unidade de negócio associada"
+                >
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" aria-hidden="true" />
                 </span>
               )}
             </div>

@@ -1,7 +1,33 @@
 import { z } from 'zod';
 import type { SessionUser } from '../auth/auth.types.js';
 import { ensureSameTenant, resolveTenantId } from '../common/access.js';
+import { BadRequestError } from '../common/errors.js';
 import type { ConteudoRecord, ConteudosRepository } from './conteudos.repository.js';
+
+const conteudoEtapaAlocacaoSchema = z.object({
+  recursoId: z.string().min(1),
+  quantidade: z.number().int().min(1),
+  de: z.string(),
+  ate: z.string(),
+});
+
+const conteudoEtapaAtividadeSchema = z.object({
+  id: z.string().min(1),
+  nome: z.string(),
+  horaInicio: z.string(),
+  horaFim: z.string(),
+  duracaoMinutos: z.number().int().min(0),
+  recursosTecnicos: z.array(conteudoEtapaAlocacaoSchema),
+  equipamentos: z.array(conteudoEtapaAlocacaoSchema),
+  espacos: z.array(conteudoEtapaAlocacaoSchema),
+});
+
+const conteudoEtapaSchema = z.object({
+  id: z.string().min(1),
+  nome: z.string(),
+  cor: z.string(),
+  atividades: z.array(conteudoEtapaAtividadeSchema),
+});
 
 export const saveConteudoSchema = z.object({
   id: z.string().optional(),
@@ -21,6 +47,7 @@ export const saveConteudoSchema = z.object({
   frequenciaDataInicio: z.string().optional().nullable(),
   frequenciaDataFim: z.string().optional().nullable(),
   frequenciaDiasSemana: z.array(z.number().int()).optional().nullable(),
+  etapas: z.array(conteudoEtapaSchema).optional(),
 });
 
 export const conteudoResourceTypeSchema = z.enum(['tecnico', 'fisico']);
@@ -124,6 +151,7 @@ function toConteudoDto(item: ConteudoRecord) {
     frequenciaDataInicio: item.frequenciaDataInicio || '',
     frequenciaDataFim: item.frequenciaDataFim || '',
     frequenciaDiasSemana: item.frequenciaDiasSemana || [],
+    etapas: item.etapas,
     orcamento: item.orcamento,
   };
 }
@@ -190,6 +218,7 @@ export class ConteudosService {
       frequenciaDataInicio: input.frequenciaDataInicio,
       frequenciaDataFim: input.frequenciaDataFim,
       frequenciaDiasSemana: input.frequenciaDiasSemana,
+      etapas: input.etapas,
       createdBy: actor.id,
     });
 
@@ -386,7 +415,7 @@ export class ConteudosService {
     if (faixas.length === 0) return;
     const isWithin = faixas.some((f) => f.horaInicio <= horaInicio && f.horaFim >= horaFim);
     if (!isWithin) {
-      throw new Error(
+      throw new BadRequestError(
         `Horário ${horaInicio}–${horaFim} está fora da disponibilidade cadastrada para este espaço.`,
       );
     }

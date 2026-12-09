@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import type { SessionUser } from '../auth/auth.types.js';
-import { ensureSameTenant, resolveTenantId } from '../common/access.js';
-import type { OrcamentoRepository } from './orcamento.repository.js';
+import { AccessError, ensureSameTenant, resolveTenantId } from '../common/access.js';
+import {
+  OrcamentoUnidadeAnoConflictError,
+  type OrcamentoRepository,
+} from './orcamento.repository.js';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -16,24 +19,19 @@ const monthValue = z.preprocess(
 
 export const saveOrcamentoSchema = z.object({
   id: z.string().optional(),
+  unidadeId: z.string().min(1),
   ano: z.preprocess((v) => Number(v), z.number().int().min(2000).max(2100)),
-  centroLucroId: z.string().min(1),
   descricao: optionalString,
 });
 
-export const saveOrcamentoItemSchema = z.object({
-  id: z.string().optional(),
-  orcamentoId: z.string().min(1),
-  categoria: z.enum(['recursos_tecnicos', 'equipamentos', 'despesas']),
-  itemNome: z.string().min(1),
-  recursoId: optionalString,
+export const saveOrcamentoCentroValorSchema = z.object({
   jan: monthValue, fev: monthValue, mar: monthValue, abr: monthValue,
   mai: monthValue, jun: monthValue, jul: monthValue, ago: monthValue,
   set: monthValue, out: monthValue, nov: monthValue, dez: monthValue,
 });
 
 export type SaveOrcamentoData = z.infer<typeof saveOrcamentoSchema>;
-export type SaveOrcamentoItemData = z.infer<typeof saveOrcamentoItemSchema>;
+export type SaveOrcamentoCentroValorData = z.infer<typeof saveOrcamentoCentroValorSchema>;
 
 // ─── Service ──────────────────────────────────────────────────────────────────
 
@@ -46,6 +44,12 @@ export class OrcamentoService {
     return { total, data: data.map(mapOrcamento) };
   }
 
+  async listLegacy(actor: SessionUser) {
+    const tenantId = resolveTenantId(actor, actor.tenantId);
+    const data = await this.repo.listLegacyByTenant(tenantId);
+    return data.map(mapOrcamento);
+  }
+
   async findById(actor: SessionUser, id: string) {
     const tenantId = resolveTenantId(actor, actor.tenantId);
     const item = await this.repo.findById(id, tenantId);
@@ -56,60 +60,113 @@ export class OrcamentoService {
 
   async save(actor: SessionUser, input: SaveOrcamentoData) {
     const tenantId = resolveTenantId(actor, actor.tenantId);
+    if (!(await this.repo.unidadeBelongsToTenant(input.unidadeId, tenantId))) {
+      throw new AccessError('Unidade de negócio não encontrada para este tenant.', 403);
+    }
+
     if (input.id) {
       const existing = await this.repo.findById(input.id, tenantId);
-      if (existing) ensureSameTenant(actor, existing.tenantId);
+      if (!existing) throw new AccessError('Orçamento não encontrado.', 404);
+      ensureSameTenant(actor, existing.tenantId);
+      if (!existing.unidadeId) {
+        throw new AccessError('Orçamentos globais antigos são somente leitura.', 409);
+      }
     }
-    const record = await this.repo.save({
-      id: input.id,
-      tenantId,
-      ano: input.ano,
-      centroLucroId: input.centroLucroId,
-      descricao: input.descricao,
-      createdBy: actor.nome,
-    });
+
+    const annualBudget = await this.repo.findByUnidadeAno(input.ano, input.unidadeId, tenantId);
+    if (annualBudget && annualBudget.id !== input.id) {
+      throw new AccessError('Já existe um orçamento para esta unidade e ano.', 409);
+    }
+
+    let record;
+    try {
+      record = await this.repo.save({
+        id: input.id,
+        tenantId,
+        unidadeId: input.unidadeId,
+        ano: input.ano,
+        descricao: input.descricao,
+        createdBy: actor.nome,
+      });
+    } catch (error) {
+      if (error instanceof OrcamentoUnidadeAnoConflictError) {
+        throw new AccessError('Já existe um orçamento para esta unidade e ano.', 409);
+      }
+      throw error;
+    }
     return mapOrcamento(record);
   }
 
   async remove(actor: SessionUser, id: string) {
     const tenantId = resolveTenantId(actor, actor.tenantId);
     const existing = await this.repo.findById(id, tenantId);
-    if (existing) ensureSameTenant(actor, existing.tenantId);
+    if (!existing) throw new AccessError('Orçamento não encontrado.', 404);
+    ensureSameTenant(actor, existing.tenantId);
+    if (!existing.unidadeId) {
+      throw new AccessError('Orçamentos globais antigos são somente leitura.', 409);
+    }
     await this.repo.remove(id, tenantId);
   }
 
-  async listItens(actor: SessionUser, orcamentoId: string) {
+  async listLegacyItens(actor: SessionUser, orcamentoId: string) {
     const tenantId = resolveTenantId(actor, actor.tenantId);
     const parent = await this.repo.findById(orcamentoId, tenantId);
-    if (parent) ensureSameTenant(actor, parent.tenantId);
-    const itens = await this.repo.listItens(orcamentoId, tenantId);
+    if (!parent) throw new AccessError('Orçamento legado não encontrado.', 404);
+    ensureSameTenant(actor, parent.tenantId);
+    if (parent.unidadeId) throw new AccessError('Orçamento não é legado.', 404);
+    const itens = await this.repo.listLegacyItens(orcamentoId, tenantId);
     return itens.map(mapItem);
   }
 
-  async saveItem(actor: SessionUser, input: SaveOrcamentoItemData) {
+  async listCentroValores(actor: SessionUser, orcamentoId: string) {
     const tenantId = resolveTenantId(actor, actor.tenantId);
-    const parent = await this.repo.findById(input.orcamentoId, tenantId);
-    if (parent) ensureSameTenant(actor, parent.tenantId);
-    const record = await this.repo.saveItem({ ...input, tenantId });
-    return mapItem(record);
+    const budget = await this.repo.findById(orcamentoId, tenantId);
+    if (!budget) throw new AccessError('Orçamento não encontrado.', 404);
+    ensureSameTenant(actor, budget.tenantId);
+    if (!budget.unidadeId) throw new AccessError('Orçamento legado não aceita novos valores.', 409);
+    return this.repo.listCentroValores(orcamentoId, tenantId);
   }
 
-  async removeItem(actor: SessionUser, itemId: string, orcamentoId: string) {
+  async saveCentroValor(
+    actor: SessionUser,
+    orcamentoId: string,
+    centroLucroId: string,
+    input: SaveOrcamentoCentroValorData,
+  ) {
     const tenantId = resolveTenantId(actor, actor.tenantId);
-    const parent = await this.repo.findById(orcamentoId, tenantId);
-    if (parent) ensureSameTenant(actor, parent.tenantId);
-    await this.repo.removeItem(itemId, tenantId);
+    const budget = await this.repo.findById(orcamentoId, tenantId);
+    if (!budget) throw new AccessError('Orçamento não encontrado.', 404);
+    ensureSameTenant(actor, budget.tenantId);
+    if (!budget.unidadeId) throw new AccessError('Orçamento legado não aceita novos valores.', 409);
+    if (!(await this.repo.isCentroFolhaDaUnidade(centroLucroId, budget.unidadeId, tenantId))) {
+      throw new AccessError(
+        'Somente centros folha vinculados à unidade podem receber valores.',
+        400,
+      );
+    }
+    return this.repo.saveCentroValor({
+      ...input,
+      tenantId,
+      orcamentoId,
+      centroLucroId,
+    });
   }
 
-  async listByAno(actor: SessionUser, ano: number) {
+  async listByAno(actor: SessionUser, ano: number, unidadeId?: string) {
     const tenantId = resolveTenantId(actor, actor.tenantId);
-    const list = await this.repo.listByAno(ano, tenantId);
+    if (unidadeId && !(await this.repo.unidadeBelongsToTenant(unidadeId, tenantId))) {
+      throw new AccessError('Unidade de negócio não encontrada para este tenant.', 403);
+    }
+    const list = await this.repo.listByAno(ano, tenantId, unidadeId);
     return list.map(mapOrcamento);
   }
 
-  async listTotaisPorAno(actor: SessionUser, ano: number) {
+  async listTotaisPorAno(actor: SessionUser, ano: number, unidadeId?: string) {
     const tenantId = resolveTenantId(actor, actor.tenantId);
-    return this.repo.listTotaisPorAno(ano, tenantId);
+    if (unidadeId && !(await this.repo.unidadeBelongsToTenant(unidadeId, tenantId))) {
+      throw new AccessError('Unidade de negócio não encontrada para este tenant.', 403);
+    }
+    return this.repo.listTotaisPorAno(ano, tenantId, unidadeId);
   }
 
   async listItensPorAno(actor: SessionUser, ano: number) {
@@ -117,15 +174,14 @@ export class OrcamentoService {
     return this.repo.listItensPorAno(ano, tenantId);
   }
 
-  async getOrcamentoComItens(actor: SessionUser, id: string) {
+  async getOrcamentoComCentros(actor: SessionUser, id: string) {
     const tenantId = resolveTenantId(actor, actor.tenantId);
-    const [orc, itens] = await Promise.all([
-      this.repo.findById(id, tenantId),
-      this.repo.listItens(id, tenantId),
-    ]);
-    if (!orc) return null;
-    ensureSameTenant(actor, orc.tenantId);
-    return { ...mapOrcamento(orc), itens: itens.map(mapItem) };
+    const budget = await this.repo.findById(id, tenantId);
+    if (!budget) return null;
+    ensureSameTenant(actor, budget.tenantId);
+    if (!budget.unidadeId) throw new AccessError('Orçamento legado não possui árvore de centros.', 409);
+    const valores = await this.repo.listCentroValores(id, tenantId);
+    return { ...mapOrcamento(budget), valores };
   }
 }
 
@@ -134,15 +190,15 @@ export class OrcamentoService {
 function mapOrcamento(r: NonNullable<Awaited<ReturnType<OrcamentoRepository['findById']>>>) {
   return {
     id: r.id,
+    unidadeId: r.unidadeId,
+    unidadeNome: r.unidadeNome ?? '',
     ano: r.ano,
-    centroLucroId: r.centroLucroId,
-    centroLucroNome: r.centroLucroNome ?? '',
     descricao: r.descricao ?? '',
     total: r.total ?? 0,
   };
 }
 
-function mapItem(r: Awaited<ReturnType<OrcamentoRepository['listItens']>>[number]) {
+function mapItem(r: Awaited<ReturnType<OrcamentoRepository['listLegacyItens']>>[number]) {
   return {
     id: r.id,
     orcamentoId: r.orcamentoId,

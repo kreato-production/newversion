@@ -4,7 +4,11 @@ import { createAuthenticate, createRequireTenantAccess } from '../../../plugins/
 import { createRequirePermission } from '../../../plugins/permissions.js';
 import type { AuthenticatedRequest } from '../../../fastify.js';
 import type { AuthService } from '../../auth/auth.service.js';
-import { saveOrcamentoSchema, saveOrcamentoItemSchema, OrcamentoService } from '../orcamento.service.js';
+import {
+  saveOrcamentoCentroValorSchema,
+  saveOrcamentoSchema,
+  OrcamentoService,
+} from '../orcamento.service.js';
 
 const listQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(1000).default(200),
@@ -13,6 +17,7 @@ const listQuerySchema = z.object({
 
 const anoQuerySchema = z.object({
   ano: z.coerce.number().int().min(2000).max(2100),
+  unidadeId: z.string().min(1).optional(),
 });
 
 export function createOrcamentoRoutes(
@@ -35,16 +40,27 @@ export function createOrcamentoRoutes(
       return reply.status(200).send(await orcamentoService.list(user, query));
     });
 
+    app.get('/orcamento/legado', { preHandler: pre }, async (request, reply) => {
+      const { user } = request as AuthenticatedRequest;
+      return reply.status(200).send(await orcamentoService.listLegacy(user));
+    });
+
+    app.get('/orcamento/legado/:id/itens', { preHandler: pre }, async (request, reply) => {
+      const { user } = request as AuthenticatedRequest;
+      const { id } = request.params as { id: string };
+      return reply.status(200).send(await orcamentoService.listLegacyItens(user, id));
+    });
+
     app.get('/orcamento/por-ano', { preHandler: pre }, async (request, reply) => {
       const { user } = request as AuthenticatedRequest;
-      const { ano } = anoQuerySchema.parse(request.query);
-      return reply.status(200).send(await orcamentoService.listByAno(user, ano));
+      const { ano, unidadeId } = anoQuerySchema.parse(request.query);
+      return reply.status(200).send(await orcamentoService.listByAno(user, ano, unidadeId));
     });
 
     app.get('/orcamento/totais-por-ano', { preHandler: pre }, async (request, reply) => {
       const { user } = request as AuthenticatedRequest;
-      const { ano } = anoQuerySchema.parse(request.query);
-      return reply.status(200).send(await orcamentoService.listTotaisPorAno(user, ano));
+      const { ano, unidadeId } = anoQuerySchema.parse(request.query);
+      return reply.status(200).send(await orcamentoService.listTotaisPorAno(user, ano, unidadeId));
     });
 
     app.get('/orcamento/itens-por-ano', { preHandler: pre }, async (request, reply) => {
@@ -56,9 +72,24 @@ export function createOrcamentoRoutes(
     app.get('/orcamento/:id', { preHandler: pre }, async (request, reply) => {
       const { user } = request as AuthenticatedRequest;
       const { id } = request.params as { id: string };
-      const item = await orcamentoService.getOrcamentoComItens(user, id);
+      const item = await orcamentoService.getOrcamentoComCentros(user, id);
       if (!item) return reply.status(404).send({ message: 'Orçamento não encontrado' });
       return reply.status(200).send(item);
+    });
+
+    app.get('/orcamento/:id/centros', { preHandler: pre }, async (request, reply) => {
+      const { user } = request as AuthenticatedRequest;
+      const { id } = request.params as { id: string };
+      return reply.status(200).send(await orcamentoService.listCentroValores(user, id));
+    });
+
+    app.put('/orcamento/:id/centros/:centroId', { preHandler: [...pre, requireAlterar] }, async (request, reply) => {
+      const { user } = request as AuthenticatedRequest;
+      const { id, centroId } = request.params as { id: string; centroId: string };
+      const input = saveOrcamentoCentroValorSchema.parse(request.body);
+      return reply.status(200).send(
+        await orcamentoService.saveCentroValor(user, id, centroId, input),
+      );
     });
 
     app.post('/orcamento', { preHandler: [...pre, requireIncluir] }, async (request, reply) => {
@@ -83,38 +114,5 @@ export function createOrcamentoRoutes(
       return reply.status(204).send();
     });
 
-    // ─── Itens ────────────────────────────────────────────────────────────────
-
-    app.get('/orcamento/:id/itens', { preHandler: pre }, async (request, reply) => {
-      const { user } = request as AuthenticatedRequest;
-      const { id } = request.params as { id: string };
-      return reply.status(200).send(await orcamentoService.listItens(user, id));
-    });
-
-    app.post('/orcamento/:id/itens', { preHandler: pre }, async (request, reply) => {
-      const { user } = request as AuthenticatedRequest;
-      const { id } = request.params as { id: string };
-      return reply.status(200).send(
-        await orcamentoService.saveItem(user, saveOrcamentoItemSchema.parse({ ...(request.body as object), orcamentoId: id })),
-      );
-    });
-
-    app.put('/orcamento/:id/itens/:itemId', { preHandler: pre }, async (request, reply) => {
-      const { user } = request as AuthenticatedRequest;
-      const { id, itemId } = request.params as { id: string; itemId: string };
-      return reply.status(200).send(
-        await orcamentoService.saveItem(
-          user,
-          saveOrcamentoItemSchema.parse({ ...(request.body as object), id: itemId, orcamentoId: id }),
-        ),
-      );
-    });
-
-    app.delete('/orcamento/:id/itens/:itemId', { preHandler: pre }, async (request, reply) => {
-      const { user } = request as AuthenticatedRequest;
-      const { id, itemId } = request.params as { id: string; itemId: string };
-      await orcamentoService.removeItem(user, itemId, id);
-      return reply.status(204).send();
-    });
   };
 }

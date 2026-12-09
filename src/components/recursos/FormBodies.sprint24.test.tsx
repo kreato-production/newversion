@@ -85,6 +85,16 @@ const RECURSO: RecursoHumano = {
 describe('RecursoHumanoFormBody', () => {
   beforeEach(() => toastError.mockClear());
 
+  it('renders Custo/Hora as a decimal text input without number spinners', () => {
+    render(
+      <RecursoHumanoFormBody formId="rh" data={RECURSO} readOnly={false} onSubmit={vi.fn()} />,
+    );
+
+    const costInput = screen.getByLabelText('Custo/Hora');
+    expect(costInput).toHaveAttribute('type', 'text');
+    expect(costInput).toHaveAttribute('inputmode', 'decimal');
+  });
+
   it('saves from the Escalas tab, keeping the record id', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(

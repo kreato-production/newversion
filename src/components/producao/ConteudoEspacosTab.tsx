@@ -86,8 +86,9 @@ function calcDuration(
   if (!horaInicio || !horaFim) return { label: '-', hours: 0 };
   const [hI, mI] = horaInicio.split(':').map(Number);
   const [hF, mF] = horaFim.split(':').map(Number);
-  const totalMin = hF * 60 + mF - (hI * 60 + mI);
-  if (totalMin <= 0) return { label: '-', hours: 0 };
+  let totalMin = hF * 60 + mF - (hI * 60 + mI);
+  if (!Number.isFinite(totalMin) || totalMin === 0) return { label: '-', hours: 0 };
+  if (totalMin < 0) totalMin += 24 * 60;
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
   const label = h > 0 ? `${h}h${m > 0 ? ` ${m}min` : ''}` : `${m}min`;
@@ -892,7 +893,6 @@ export function ConteudoEspacosTab({
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : 'Erro ao salvar espaço';
         toast({ title: msg, variant: 'destructive' });
-        throw err;
       }
     },
     [editingItem, conteudoId, toast],

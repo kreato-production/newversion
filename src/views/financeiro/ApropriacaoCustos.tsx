@@ -1,15 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  ChevronDown,
-  ChevronRight,
-  Filter,
-  Loader2,
-  TrendingUp,
-  Building2,
-  AlertCircle,
-} from 'lucide-react';
+import { ChevronDown, ChevronRight, Filter, Loader2, TrendingUp, Building2 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Select,
@@ -27,11 +19,11 @@ import {
   ApiApropriacoesCustoRepository,
   type CostRow,
   type LookupItem,
+  type CentroLookupItem,
 } from '@/modules/financeiro/apropriacoes-custo.api';
 import {
   ApiOrcamentoRepository,
-  type OrcamentoTotalPorCentro,
-  type OrcamentoItemResumo,
+  type OrcamentoTotalAnual,
 } from '@/modules/financeiro/orcamento.api';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -53,7 +45,6 @@ const MONTH_KEYS_AP = [
   'nov',
   'dez',
 ] as const;
-type MonthKeyAP = (typeof MONTH_KEYS_AP)[number];
 const NONE = '__none__';
 
 const currentYear = new Date().getFullYear();
@@ -75,31 +66,10 @@ function sumArr(arr: number[]): number {
 
 // ─── Table primitives ─────────────────────────────────────────────────────────
 
-function MonthCell({ value, orcado }: { value: number; orcado?: number | null }) {
-  const showIndicator = orcado != null && orcado > 0;
-  const pct = showIndicator ? ((value - orcado!) / orcado!) * 100 : 0;
-
+function MonthCell({ value }: { value: number }) {
   return (
     <td className="px-2 py-1.5 text-right tabular-nums text-xs whitespace-nowrap">
-      <div className="flex flex-col items-end gap-0">
-        <span className="text-muted-foreground">{fmt(value)}</span>
-        {showIndicator &&
-          (pct > 0 ? (
-            <span
-              className="text-[9px] font-semibold text-destructive leading-none cursor-help"
-              title={`${pct.toFixed(1)}% acima do orçado (R$ ${orcado!.toLocaleString('pt-BR', { minimumFractionDigits: 2 })})`}
-            >
-              ▲{pct.toFixed(0)}%
-            </span>
-          ) : (
-            <span
-              className="text-[9px] font-semibold text-emerald-600 leading-none cursor-help"
-              title={`${Math.abs(pct).toFixed(1)}% abaixo do orçado (R$ ${orcado!.toLocaleString('pt-BR', { minimumFractionDigits: 2 })})`}
-            >
-              ▼{Math.abs(pct).toFixed(0)}%
-            </span>
-          ))}
-      </div>
+      <span className="text-muted-foreground">{fmt(value)}</span>
     </td>
   );
 }
@@ -116,7 +86,7 @@ function TotalCell({ value, bold }: { value: number; bold?: boolean }) {
   );
 }
 
-function TableHead({ showBudgetAlert = false }: { showBudgetAlert?: boolean }) {
+function TableHead() {
   return (
     <thead>
       <tr className="border-b bg-muted/50">
@@ -134,11 +104,6 @@ function TableHead({ showBudgetAlert = false }: { showBudgetAlert?: boolean }) {
         <th className="px-3 py-2 text-right text-xs font-semibold w-24 bg-muted/40 border-l">
           Total
         </th>
-        {showBudgetAlert && (
-          <th className="px-2 py-2 text-center text-xs font-semibold text-muted-foreground w-8">
-            <AlertCircle className="h-3.5 w-3.5 mx-auto text-amber-400" />
-          </th>
-        )}
       </tr>
     </thead>
   );
@@ -222,6 +187,85 @@ function UnidadeTable({ rows }: { rows: CostRow[] }) {
   );
 }
 
+// ─── Table 1.1: by Programa ──────────────────────────────────────────────────
+
+type ProgramaRow = {
+  id: string | null;
+  nome: string;
+  monthly: number[];
+};
+
+function buildProgramaRows(rows: CostRow[]): ProgramaRow[] {
+  const map = new Map<string, ProgramaRow>();
+  for (const row of rows) {
+    const key = row.programaId ?? '__sem_programa__';
+    if (!map.has(key)) {
+      map.set(key, {
+        id: row.programaId,
+        nome: row.programaNome ?? 'Sem Programa',
+        monthly: new Array<number>(12).fill(0),
+      });
+    }
+    const index = row.mes - 1;
+    if (index >= 0 && index < 12) map.get(key)!.monthly[index] += row.custo;
+  }
+  return [...map.values()].sort((a, b) => a.nome.localeCompare(b.nome));
+}
+
+function ProgramaTable({ rows }: { rows: CostRow[] }) {
+  const programaRows = useMemo(() => buildProgramaRows(rows), [rows]);
+  const grandTotal = useMemo(
+    () =>
+      programaRows.reduce(
+        (arr, row) => arr.map((value, index) => value + row.monthly[index]),
+        new Array(12).fill(0) as number[],
+      ),
+    [programaRows],
+  );
+
+  if (programaRows.length === 0) {
+    return (
+      <p className="py-6 text-center text-sm text-muted-foreground">
+        Nenhum custo encontrado para o período selecionado.
+      </p>
+    );
+  }
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-sm">
+        <TableHead />
+        <tbody>
+          {programaRows.map((programa) => (
+            <tr
+              key={programa.id ?? 'none'}
+              className="border-b hover:bg-muted/20 transition-colors"
+            >
+              <td className="px-3 py-1.5 font-medium text-sm">{programa.nome}</td>
+              {programa.monthly.map((value, index) => (
+                <MonthCell key={index} value={value} />
+              ))}
+              <TotalCell value={sumArr(programa.monthly)} bold />
+            </tr>
+          ))}
+          <tr className="bg-muted/30 font-semibold border-t-2">
+            <td className="px-3 py-2 text-sm font-bold">Total Geral</td>
+            {grandTotal.map((value, index) => (
+              <td
+                key={index}
+                className="px-2 py-2 text-right tabular-nums text-xs font-semibold whitespace-nowrap"
+              >
+                {fmt(value)}
+              </td>
+            ))}
+            <TotalCell value={sumArr(grandTotal)} bold />
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 // ─── Table 2: by Centro de Custo ──────────────────────────────────────────────
 
 type RecursoRow = {
@@ -232,11 +276,12 @@ type RecursoRow = {
 type CentroRow = {
   id: string | null;
   nome: string;
+  parentId: string | null;
   recursos: RecursoRow[];
   monthly: number[]; // aggregated
 };
 
-function buildCentroRows(rows: CostRow[]): CentroRow[] {
+function buildCentroRows(rows: CostRow[], centros: CentroLookupItem[]): CentroRow[] {
   // centroLucro → recurso → monthly sums
   const centroMap = new Map<string, CentroRow>();
 
@@ -246,6 +291,7 @@ function buildCentroRows(rows: CostRow[]): CentroRow[] {
       centroMap.set(cKey, {
         id: r.centroLucroId,
         nome: r.centroLucroNome ?? 'Sem Centro de Custo',
+        parentId: centros.find((centro) => centro.id === r.centroLucroId)?.parentId ?? null,
         recursos: [],
         monthly: new Array<number>(12).fill(0),
       });
@@ -267,35 +313,36 @@ function buildCentroRows(rows: CostRow[]): CentroRow[] {
   return result;
 }
 
-function CentroTable({
-  rows,
-  orcadoTotais,
-  orcadoItens,
-}: {
-  rows: CostRow[];
-  orcadoTotais: OrcamentoTotalPorCentro[];
-  orcadoItens: OrcamentoItemResumo[];
-}) {
-  const centroRows = useMemo(() => buildCentroRows(rows), [rows]);
+function orderCentroTree(rows: CentroRow[]): Array<{ row: CentroRow; depth: number }> {
+  const byId = new Map(rows.map((row) => [row.id ?? '__sem_cl__', row]));
+  const ordered: Array<{ row: CentroRow; depth: number }> = [];
+  const visited = new Set<string>();
+
+  const visit = (row: CentroRow, depth: number) => {
+    const key = row.id ?? '__sem_cl__';
+    if (visited.has(key)) return;
+    visited.add(key);
+    ordered.push({ row, depth });
+    rows
+      .filter((child) => child.parentId === row.id)
+      .sort((a, b) => a.nome.localeCompare(b.nome))
+      .forEach((child) => visit(child, depth + 1));
+  };
+
+  rows
+    .filter((row) => !row.parentId || !byId.has(row.parentId))
+    .sort((a, b) => a.nome.localeCompare(b.nome))
+    .forEach((row) => visit(row, 0));
+
+  rows.sort((a, b) => a.nome.localeCompare(b.nome)).forEach((row) => visit(row, 0));
+
+  return ordered;
+}
+
+function CentroTable({ rows, centros }: { rows: CostRow[]; centros: CentroLookupItem[] }) {
+  const centroRows = useMemo(() => buildCentroRows(rows, centros), [rows, centros]);
+  const orderedCentroRows = useMemo(() => orderCentroTree(centroRows), [centroRows]);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-
-  // Map centroLucroId → full orcado record
-  const orcadoMap = useMemo(() => {
-    const map = new Map<string, OrcamentoTotalPorCentro>();
-    orcadoTotais.forEach((o) => {
-      map.set(o.centroLucroId, o);
-    });
-    return map;
-  }, [orcadoTotais]);
-
-  // Map "centroLucroId::itemNome" → OrcamentoItemResumo for per-resource indicators
-  const orcadoItemMap = useMemo(() => {
-    const map = new Map<string, OrcamentoItemResumo>();
-    orcadoItens.forEach((o) => {
-      map.set(`${o.centroLucroId}::${o.itemNome.toLowerCase().trim()}`, o);
-    });
-    return map;
-  }, [orcadoItens]);
 
   const grandTotal = useMemo(
     () =>
@@ -328,12 +375,10 @@ function CentroTable({
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-sm">
-        <TableHead showBudgetAlert />
+        <TableHead />
         <tbody>
-          {centroRows.map((centro) => {
+          {orderedCentroRows.map(({ row: centro, depth }) => {
             const isOpen = expanded.has(centro.id ?? '__sem_cl__');
-            const orc = centro.id ? (orcadoMap.get(centro.id) ?? null) : null;
-            const hasNoBudget = centro.id ? !orcadoMap.has(centro.id) : false;
             return (
               <React.Fragment key={centro.id ?? '__sem_cl__'}>
                 {/* Centro row */}
@@ -342,7 +387,10 @@ function CentroTable({
                   onClick={() => toggle(centro.id ?? '__sem_cl__')}
                 >
                   <td className="px-3 py-2 font-semibold text-sm">
-                    <div className="flex items-center gap-1.5">
+                    <div
+                      className="flex items-center gap-1.5"
+                      style={{ paddingLeft: `${depth * 1.25}rem` }}
+                    >
                       {isOpen ? (
                         <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                       ) : (
@@ -352,28 +400,14 @@ function CentroTable({
                     </div>
                   </td>
                   {centro.monthly.map((v, i) => (
-                    <MonthCell key={i} value={v} orcado={orc ? orc[MONTH_KEYS_AP[i]] : null} />
+                    <MonthCell key={i} value={v} />
                   ))}
                   <TotalCell value={sumArr(centro.monthly)} bold />
-                  <td className="px-2 py-2 text-center">
-                    {hasNoBudget && (
-                      <span
-                        className="inline-flex cursor-help"
-                        title="Nenhum orçamento definido para este centro de lucro neste ano"
-                      >
-                        <AlertCircle className="h-3.5 w-3.5 text-amber-500" />
-                      </span>
-                    )}
-                  </td>
                 </tr>
 
                 {/* Recurso rows */}
                 {isOpen &&
                   centro.recursos.map((rec) => {
-                    const orcItem = centro.id
-                      ? (orcadoItemMap.get(`${centro.id}::${rec.nome.toLowerCase().trim()}`) ??
-                        null)
-                      : null;
                     return (
                       <tr
                         key={`rec-${centro.id}-${rec.nome}`}
@@ -386,14 +420,9 @@ function CentroTable({
                           </div>
                         </td>
                         {rec.monthly.map((v, i) => (
-                          <MonthCell
-                            key={i}
-                            value={v}
-                            orcado={orcItem ? orcItem[MONTH_KEYS_AP[i]] : null}
-                          />
+                          <MonthCell key={i} value={v} />
                         ))}
                         <TotalCell value={sumArr(rec.monthly)} />
-                        <td />
                       </tr>
                     );
                   })}
@@ -421,23 +450,75 @@ function CentroTable({
   );
 }
 
+function OrcamentoAnualSummary({
+  ano,
+  orcamento,
+  unidadeNome,
+}: {
+  ano: number;
+  orcamento: OrcamentoTotalAnual | null;
+  unidadeNome: string | null;
+}) {
+  if (!orcamento) {
+    return (
+      <Card className="mb-4">
+        <CardContent className="py-4 text-sm text-muted-foreground">
+          Nenhum orçamento anual cadastrado para {ano}.
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <Card className="mb-4">
+      <CardHeader className="pb-2 pt-4 px-4">
+        <CardTitle className="text-base">Orçamento anual — {ano}</CardTitle>
+        <p className="text-xs text-muted-foreground">
+          {unidadeNome
+            ? `Orçamento da unidade ${unidadeNome}; não distribuído por centro de custo.`
+            : 'Total global das unidades; não distribuído por centro de custo.'}
+        </p>
+      </CardHeader>
+      <CardContent className="px-4 pb-4">
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 xl:grid-cols-12">
+          {MONTHS.map((month, index) => (
+            <div key={month} className="rounded border bg-muted/20 px-2 py-1.5 text-right">
+              <span className="block text-xs text-muted-foreground">{month}</span>
+              <span className="text-xs font-medium tabular-nums">
+                {fmt(orcamento[MONTH_KEYS_AP[index]])}
+              </span>
+            </div>
+          ))}
+          <div className="col-span-3 flex items-center justify-between rounded border bg-muted/40 px-3 py-1.5 sm:col-span-6 xl:col-span-12">
+            <span className="text-sm font-semibold">Total anual</span>
+            <span className="text-sm font-bold tabular-nums">{fmt(orcamento.total)}</span>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 // ─── Filters bar ──────────────────────────────────────────────────────────────
 
 type Filters = {
   ano: number;
   centroLucroId: string | null;
   unidadeId: string | null;
+  programaId: string | null;
 };
 
 function FiltersBar({
   filters,
   centrosLucro,
   unidades,
+  programas,
   onChange,
 }: {
   filters: Filters;
-  centrosLucro: LookupItem[];
+  centrosLucro: CentroLookupItem[];
   unidades: LookupItem[];
+  programas: LookupItem[];
   onChange: (f: Filters) => void;
 }) {
   const centroLucroOptions = [
@@ -450,6 +531,11 @@ function FiltersBar({
     ...unidades.map((u) => ({ value: u.id, label: u.nome })),
   ];
 
+  const programaOptions = [
+    { value: NONE, label: 'Todos' },
+    ...programas.map((programa) => ({ value: programa.id, label: programa.nome })),
+  ];
+
   return (
     <Card className="mb-4">
       <CardHeader className="pb-3 pt-4 px-4">
@@ -459,7 +545,7 @@ function FiltersBar({
         </CardTitle>
       </CardHeader>
       <CardContent className="px-4 pb-4">
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-4 gap-4">
           <div className="space-y-1">
             <Label className="text-xs">Ano</Label>
             <Select
@@ -480,27 +566,40 @@ function FiltersBar({
           </div>
 
           <div className="space-y-1">
-            <Label className="text-xs">Centro de Lucro</Label>
+            <Label className="text-xs">Unidade de Negócio</Label>
             <SearchableSelect
-              options={centroLucroOptions}
-              value={filters.centroLucroId ?? NONE}
-              onValueChange={(v) => onChange({ ...filters, centroLucroId: v === NONE ? null : v })}
+              options={unidadeOptions}
+              value={filters.unidadeId ?? NONE}
+              onValueChange={(v) => onChange({ ...filters, unidadeId: v === NONE ? null : v })}
               placeholder="Todos"
-              searchPlaceholder="Pesquisar centro de lucro..."
-              emptyMessage="Nenhum centro de lucro encontrado."
+              searchPlaceholder="Pesquisar unidade de negócio..."
+              emptyMessage="Nenhuma unidade de negócio encontrada."
               triggerClassName="h-8"
             />
           </div>
 
           <div className="space-y-1">
-            <Label className="text-xs">Unidades de Negócio</Label>
+            <Label className="text-xs">Programa</Label>
             <SearchableSelect
-              options={unidadeOptions}
-              value={filters.unidadeId ?? NONE}
-              onValueChange={(v) => onChange({ ...filters, unidadeId: v === NONE ? null : v })}
+              options={programaOptions}
+              value={filters.programaId ?? NONE}
+              onValueChange={(v) => onChange({ ...filters, programaId: v === NONE ? null : v })}
               placeholder="Todas"
-              searchPlaceholder="Pesquisar unidade de negócio..."
-              emptyMessage="Nenhuma unidade de negócio encontrada."
+              searchPlaceholder="Pesquisar programa..."
+              emptyMessage="Nenhum programa encontrado."
+              triggerClassName="h-8"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label className="text-xs">Árvore de Centro de Custos</Label>
+            <SearchableSelect
+              options={centroLucroOptions}
+              value={filters.centroLucroId ?? NONE}
+              onValueChange={(v) => onChange({ ...filters, centroLucroId: v === NONE ? null : v })}
+              placeholder="Todos"
+              searchPlaceholder="Pesquisar centro de custo..."
+              emptyMessage="Nenhum centro de custo encontrado."
               triggerClassName="h-8"
             />
           </div>
@@ -542,30 +641,30 @@ const ApropriacaoCustos = () => {
   const { toast } = useToast();
   const [isLoading, setIsLoading] = useState(true);
   const [rows, setRows] = useState<CostRow[]>([]);
-  const [centrosLucro, setCentrosLucro] = useState<LookupItem[]>([]);
+  const [centrosLucro, setCentrosLucro] = useState<CentroLookupItem[]>([]);
   const [unidades, setUnidades] = useState<LookupItem[]>([]);
-  const [orcadoTotais, setOrcadoTotais] = useState<OrcamentoTotalPorCentro[]>([]);
-  const [orcadoItens, setOrcadoItens] = useState<OrcamentoItemResumo[]>([]);
+  const [programas, setProgramas] = useState<LookupItem[]>([]);
+  const [orcamentoAnual, setOrcamentoAnual] = useState<OrcamentoTotalAnual | null>(null);
   const [filters, setFilters] = useState<Filters>({
     ano: currentYear,
     centroLucroId: null,
     unidadeId: null,
+    programaId: null,
   });
 
   const load = useCallback(
     async (f: Filters) => {
       setIsLoading(true);
       try {
-        const [data, totais, itens] = await Promise.all([
+        const [data, orcamento] = await Promise.all([
           repo.get(f),
-          orcRepo.listTotaisPorAno(f.ano).catch(() => [] as OrcamentoTotalPorCentro[]),
-          orcRepo.listItensPorAno(f.ano).catch(() => [] as OrcamentoItemResumo[]),
+          orcRepo.listTotaisPorAno(f.ano, f.unidadeId ?? undefined),
         ]);
         setRows(data.rows);
         setCentrosLucro(data.centrosLucro);
         setUnidades(data.unidades);
-        setOrcadoTotais(totais);
-        setOrcadoItens(itens);
+        setProgramas(data.programas);
+        setOrcamentoAnual(orcamento);
       } catch (err) {
         console.error(err);
         toast({
@@ -592,7 +691,7 @@ const ApropriacaoCustos = () => {
     <div className="space-y-4">
       <PageHeader
         title="Apropriação de Custos"
-        description="Visualize a distribuição de custos por unidades de negócio e centros de custo"
+        description="Visualize os custos por ano, unidade de negócio, programa e árvore de centros de custo"
       />
 
       {/* Filters */}
@@ -600,6 +699,7 @@ const ApropriacaoCustos = () => {
         filters={filters}
         centrosLucro={centrosLucro}
         unidades={unidades}
+        programas={programas}
         onChange={handleFiltersChange}
       />
 
@@ -610,6 +710,11 @@ const ApropriacaoCustos = () => {
       ) : (
         <>
           <SummaryBadges rows={rows} />
+          <OrcamentoAnualSummary
+            ano={filters.ano}
+            orcamento={orcamentoAnual}
+            unidadeNome={unidades.find((unidade) => unidade.id === filters.unidadeId)?.nome ?? null}
+          />
 
           {/* Table 1: by Unidade */}
           <Card>
@@ -624,19 +729,32 @@ const ApropriacaoCustos = () => {
             </CardContent>
           </Card>
 
-          {/* Table 2: by Centro de Custo */}
+          {/* Table 1.1: by Programa */}
           <Card>
             <CardHeader className="pb-2 pt-4 px-4">
               <CardTitle className="text-base flex items-center gap-2">
                 <TrendingUp className="h-4 w-4 text-muted-foreground" />
-                Custos por Centro de Lucro — {filters.ano}
+                Custos por Programa — {filters.ano}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="px-0 pb-2">
+              <ProgramaTable rows={rows} />
+            </CardContent>
+          </Card>
+
+          {/* Table 2: by Árvore de Centro de Custo */}
+          <Card>
+            <CardHeader className="pb-2 pt-4 px-4">
+              <CardTitle className="text-base flex items-center gap-2">
+                <TrendingUp className="h-4 w-4 text-muted-foreground" />
+                Árvore de Centros de Custo — {filters.ano}
               </CardTitle>
               <p className="text-xs text-muted-foreground mt-0.5">
                 Clique num centro de lucro para expandir os recursos
               </p>
             </CardHeader>
             <CardContent className="px-0 pb-2">
-              <CentroTable rows={rows} orcadoTotais={orcadoTotais} orcadoItens={orcadoItens} />
+              <CentroTable rows={rows} centros={centrosLucro} />
             </CardContent>
           </Card>
         </>

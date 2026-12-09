@@ -26,8 +26,25 @@ export type ConteudoRecord = {
   frequenciaDataInicio: string | null;
   frequenciaDataFim: string | null;
   frequenciaDiasSemana: number[] | null;
+  etapas: ConteudoEtapaRecord[];
   createdBy: string | null;
   createdAt: Date | null;
+};
+
+export type ConteudoEtapaRecord = {
+  id: string;
+  nome: string;
+  cor: string;
+  atividades: {
+    id: string;
+    nome: string;
+    horaInicio: string;
+    horaFim: string;
+    duracaoMinutos: number;
+    recursosTecnicos: { recursoId: string; quantidade: number; de: string; ate: string }[];
+    equipamentos: { recursoId: string; quantidade: number; de: string; ate: string }[];
+    espacos: { recursoId: string; quantidade: number; de: string; ate: string }[];
+  }[];
 };
 
 export type SaveConteudoInput = {
@@ -48,6 +65,7 @@ export type SaveConteudoInput = {
   frequenciaDataInicio?: string | null;
   frequenciaDataFim?: string | null;
   frequenciaDiasSemana?: number[] | null;
+  etapas?: ConteudoEtapaRecord[];
   createdBy?: string | null;
 };
 
@@ -309,6 +327,7 @@ type ConteudoQueryRow = {
   frequenciaDataInicio: Date | null;
   frequenciaDataFim: Date | null;
   frequenciaDiasSemana: number[] | null;
+  etapas: ConteudoEtapaRecord[] | null;
   createdBy: string | null;
   createdAt: Date | null;
 };
@@ -337,11 +356,13 @@ async function ensureConteudosSchema() {
           frequencia_data_inicio date NULL,
           frequencia_data_fim date NULL,
           frequencia_dias_semana integer[] NULL,
+          etapas jsonb NOT NULL DEFAULT '[]'::jsonb,
           created_by text NULL,
           created_at timestamptz NULL DEFAULT now(),
           updated_at timestamptz NULL DEFAULT now()
         )
       `);
+      await prisma.$executeRawUnsafe(`ALTER TABLE public.conteudos ADD COLUMN IF NOT EXISTS etapas jsonb NOT NULL DEFAULT '[]'::jsonb`);
       await prisma.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS conteudos_tenant_id_idx ON public.conteudos (tenant_id)');
       await prisma.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS conteudos_unidade_negocio_id_idx ON public.conteudos (unidade_negocio_id)');
       await prisma.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS conteudos_programa_id_idx ON public.conteudos (programa_id)');
@@ -547,6 +568,7 @@ function mapConteudo(row: ConteudoQueryRow): ConteudoRecord {
     frequenciaDataInicio: row.frequenciaDataInicio ? row.frequenciaDataInicio.toISOString().slice(0, 10) : null,
     frequenciaDataFim: row.frequenciaDataFim ? row.frequenciaDataFim.toISOString().slice(0, 10) : null,
     frequenciaDiasSemana: row.frequenciaDiasSemana,
+    etapas: row.etapas ?? [],
     createdBy: row.createdBy,
     createdAt: row.createdAt,
   };
@@ -640,6 +662,7 @@ const conteudoBaseSelect = Prisma.sql`
     c.frequencia_data_inicio as "frequenciaDataInicio",
     c.frequencia_data_fim as "frequenciaDataFim",
     c.frequencia_dias_semana as "frequenciaDiasSemana",
+    c.etapas as etapas,
     c.created_by as "createdBy",
     c.created_at as "createdAt"
   from public.conteudos c
@@ -718,6 +741,7 @@ export class PrismaConteudosRepository implements ConteudosRepository {
           frequencia_data_inicio = ${input.frequenciaDataInicio ? Prisma.sql`${input.frequenciaDataInicio}::date` : Prisma.sql`null`}::date,
           frequencia_data_fim = ${input.frequenciaDataFim ? Prisma.sql`${input.frequenciaDataFim}::date` : Prisma.sql`null`}::date,
           frequencia_dias_semana = ${input.frequenciaDiasSemana ? input.frequenciaDiasSemana : null},
+          etapas = CASE WHEN ${input.etapas !== undefined} THEN ${JSON.stringify(input.etapas ?? [])}::jsonb ELSE etapas END,
           created_by = ${input.createdBy ?? null},
           updated_at = now()
         where id = ${id}
@@ -742,6 +766,7 @@ export class PrismaConteudosRepository implements ConteudosRepository {
           frequencia_data_inicio,
           frequencia_data_fim,
           frequencia_dias_semana,
+          etapas,
           created_by
         ) values (
           ${id},
@@ -761,6 +786,7 @@ export class PrismaConteudosRepository implements ConteudosRepository {
           ${input.frequenciaDataInicio ? Prisma.sql`${input.frequenciaDataInicio}::date` : Prisma.sql`null`}::date,
           ${input.frequenciaDataFim ? Prisma.sql`${input.frequenciaDataFim}::date` : Prisma.sql`null`}::date,
           ${input.frequenciaDiasSemana ? input.frequenciaDiasSemana : null},
+          ${JSON.stringify(input.etapas ?? [])}::jsonb,
           ${input.createdBy ?? null}
         )
       `;

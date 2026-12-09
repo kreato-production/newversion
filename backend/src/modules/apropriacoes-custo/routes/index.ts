@@ -9,6 +9,7 @@ const querySchema = z.object({
   ano: z.coerce.number().int().min(2000).max(2100).default(new Date().getFullYear()),
   centroLucroId: z.string().optional().nullable(),
   unidadeId: z.string().optional().nullable(),
+  programaId: z.string().optional().nullable(),
 });
 
 export function createApropriacoesCustoRoutes(

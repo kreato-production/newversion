@@ -77,7 +77,39 @@ type CentroLucroUnidadeRow = {
   unidade_negocio_id: string;
 };
 
+type CentroLucroUnidadeTenantRow = {
+  centro_lucro_id: string;
+  unidade_negocio_id: string;
+};
+
 let ensurePromise: Promise<void> | null = null;
+
+type LegacyTitleTable =
+  | 'tipos_documento_financeiro'
+  | 'tipos_pagamento'
+  | 'categorias_despesa';
+
+async function renameLegacyTitleColumn(tableName: LegacyTitleTable) {
+  const columns = await prisma.$queryRawUnsafe<Array<{ column_name: string }>>(
+    `
+      SELECT column_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = $1
+        AND column_name IN ('nome', 'titulo')
+    `,
+    tableName,
+  );
+
+  const hasLegacyName = columns.some((column) => column.column_name === 'nome');
+  const hasTitle = columns.some((column) => column.column_name === 'titulo');
+
+  if (hasLegacyName && !hasTitle) {
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE ${tableName} RENAME COLUMN nome TO titulo`,
+    );
+  }
+}
 
 async function ensureTables() {
   if (!ensurePromise) {
@@ -198,27 +230,7 @@ async function ensureTables() {
         )
       `);
 
-      await prisma.$executeRawUnsafe(`
-        DO $$
-        BEGIN
-          IF EXISTS (
-            SELECT 1
-            FROM information_schema.columns
-            WHERE table_schema = 'public'
-              AND table_name = 'tipos_documento_financeiro'
-              AND column_name = 'nome'
-          ) AND NOT EXISTS (
-            SELECT 1
-            FROM information_schema.columns
-            WHERE table_schema = 'public'
-              AND table_name = 'tipos_documento_financeiro'
-              AND column_name = 'titulo'
-          ) THEN
-            ALTER TABLE tipos_documento_financeiro RENAME COLUMN nome TO titulo;
-          END IF;
-        END
-        $$;
-      `);
+      await renameLegacyTitleColumn('tipos_documento_financeiro');
 
       await prisma.$executeRawUnsafe(`
         CREATE TABLE IF NOT EXISTS tipos_pagamento (
@@ -234,27 +246,7 @@ async function ensureTables() {
         )
       `);
 
-      await prisma.$executeRawUnsafe(`
-        DO $$
-        BEGIN
-          IF EXISTS (
-            SELECT 1
-            FROM information_schema.columns
-            WHERE table_schema = 'public'
-              AND table_name = 'tipos_pagamento'
-              AND column_name = 'nome'
-          ) AND NOT EXISTS (
-            SELECT 1
-            FROM information_schema.columns
-            WHERE table_schema = 'public'
-              AND table_name = 'tipos_pagamento'
-              AND column_name = 'titulo'
-          ) THEN
-            ALTER TABLE tipos_pagamento RENAME COLUMN nome TO titulo;
-          END IF;
-        END
-        $$;
-      `);
+      await renameLegacyTitleColumn('tipos_pagamento');
 
       await prisma.$executeRawUnsafe(`
         CREATE TABLE IF NOT EXISTS categorias_despesa (
@@ -270,27 +262,7 @@ async function ensureTables() {
         )
       `);
 
-      await prisma.$executeRawUnsafe(`
-        DO $$
-        BEGIN
-          IF EXISTS (
-            SELECT 1
-            FROM information_schema.columns
-            WHERE table_schema = 'public'
-              AND table_name = 'categorias_despesa'
-              AND column_name = 'nome'
-          ) AND NOT EXISTS (
-            SELECT 1
-            FROM information_schema.columns
-            WHERE table_schema = 'public'
-              AND table_name = 'categorias_despesa'
-              AND column_name = 'titulo'
-          ) THEN
-            ALTER TABLE categorias_despesa RENAME COLUMN nome TO titulo;
-          END IF;
-        END
-        $$;
-      `);
+      await renameLegacyTitleColumn('categorias_despesa');
 
       await prisma.$executeRawUnsafe(`
         CREATE TABLE IF NOT EXISTS formas_pagamento (
@@ -1677,6 +1649,18 @@ export class PrismaParametrizacoesRepository {
         ORDER BY created_at ASC
       `,
       centroLucroId,
+    );
+  }
+
+  async listCentroLucroUnidadesByTenant(tenantId: string) {
+    await ensureTables();
+    return prisma.$queryRawUnsafe<CentroLucroUnidadeTenantRow[]>(
+      `
+        SELECT centro_lucro_id, unidade_negocio_id
+        FROM centro_lucro_unidades
+        WHERE tenant_id = $1
+      `,
+      tenantId,
     );
   }
 

@@ -138,21 +138,27 @@ async function ensureTables() {
       `);
 
       // Migrate existing tables that still have the old text 'fornecedor' column
-      await prisma.$executeRawUnsafe(`
-        DO $$
-        BEGIN
-          IF EXISTS (
-            SELECT 1 FROM information_schema.columns
-            WHERE table_schema = 'public' AND table_name = 'contas_pagar' AND column_name = 'fornecedor'
-          ) AND NOT EXISTS (
-            SELECT 1 FROM information_schema.columns
-            WHERE table_schema = 'public' AND table_name = 'contas_pagar' AND column_name = 'fornecedor_id'
-          ) THEN
-            ALTER TABLE contas_pagar RENAME COLUMN fornecedor TO fornecedor_id;
-          END IF;
-        END
-        $$;
-      `);
+      const fornecedorColumns = await prisma.$queryRawUnsafe<Array<{ column_name: string }>>(
+        `
+          SELECT column_name
+          FROM information_schema.columns
+          WHERE table_schema = 'public'
+            AND table_name = 'contas_pagar'
+            AND column_name IN ('fornecedor', 'fornecedor_id')
+        `,
+      );
+      const hasLegacyFornecedor = fornecedorColumns.some(
+        (column) => column.column_name === 'fornecedor',
+      );
+      const hasFornecedorId = fornecedorColumns.some(
+        (column) => column.column_name === 'fornecedor_id',
+      );
+
+      if (hasLegacyFornecedor && !hasFornecedorId) {
+        await prisma.$executeRawUnsafe(
+          'ALTER TABLE contas_pagar RENAME COLUMN fornecedor TO fornecedor_id',
+        );
+      }
 
       await prisma.$executeRawUnsafe(`
         CREATE INDEX IF NOT EXISTS contas_pagar_tenant_idx ON contas_pagar (tenant_id)

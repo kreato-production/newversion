@@ -7,16 +7,17 @@ export class ApropriacoesCustoService {
 
   async getApropriacoes(
     actor: SessionUser,
-    opts: { ano: number; centroLucroId?: string | null; unidadeId?: string | null },
+    opts: { ano: number; centroLucroId?: string | null; unidadeId?: string | null; programaId?: string | null },
   ) {
     const tenantId = resolveTenantId(actor, actor.tenantId);
 
-    const [rows, centrosLucro, unidades] = await Promise.all([
+    const [rows, centrosLucro, unidades, programas] = await Promise.all([
       this.repository.aggregateCosts(tenantId, opts),
       this.repository.listCentrosLucro(tenantId),
       this.repository.listUnidades(tenantId),
+      this.repository.listProgramas(tenantId),
     ]);
 
-    return { rows, centrosLucro, unidades };
+    return { rows, centrosLucro, unidades, programas };
   }
 }

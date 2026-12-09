@@ -15,33 +15,17 @@ import {
 import { ApiRecursosTecnicosRepository } from '@/modules/recursos-tecnicos/recursos-tecnicos.api.repository';
 import { ApiRecursosFisicosRepository } from '@/modules/recursos-fisicos/recursos-fisicos.api.repository';
 import { ApiEspacosRepository } from '@/modules/espacos/espacos.api.repository';
+import type {
+  ConteudoAtividade,
+  ConteudoEtapa,
+  ConteudoRecursoAlocado,
+} from '@/modules/conteudos/conteudos.types';
 
 // ── domain types ───────────────────────────────────────────────────────────────
 
-export type AlocacaoRecurso = {
-  recursoId: string;
-  quantidade: number;
-  de: string; // HH:MM
-  ate: string; // HH:MM
-};
-
-export type Atividade = {
-  id: string;
-  nome: string;
-  horaInicio: string;
-  horaFim: string;
-  duracaoMinutos: number;
-  recursosTecnicos: AlocacaoRecurso[];
-  equipamentos: AlocacaoRecurso[];
-  espacos: AlocacaoRecurso[];
-};
-
-export type Etapa = {
-  id: string;
-  nome: string;
-  cor: string;
-  atividades: Atividade[];
-};
+export type AlocacaoRecurso = ConteudoRecursoAlocado;
+export type Atividade = ConteudoAtividade;
+export type Etapa = ConteudoEtapa;
 
 // ── catalog types ──────────────────────────────────────────────────────────────
 type CatalogItem = { id: string; nome: string };

@@ -158,7 +158,7 @@ export const ConteudoFormBody = ({
   const { getAsterisk, validate, fieldLabel, fieldLayout } = useFormFieldConfig('conteudo');
   const [isGenerating, setIsGenerating] = useState(false);
   const [showNoEspacoAlert, setShowNoEspacoAlert] = useState(false);
-  const [etapas, setEtapas] = useState<Etapa[]>([]);
+  const [etapas, setEtapas] = useState<Etapa[]>(() => data?.etapas ?? []);
   const [showPlanoProducao, setShowPlanoProducao] = useState(false);
   const [formData, setFormData] = useState<FormState>(() => toFormData(data));
   const [centrosLucro, setCentrosLucro] = useState<
@@ -346,6 +346,7 @@ export const ConteudoFormBody = ({
       frequenciaDiasSemana:
         formData.frequenciaDiasSemana.length > 0 ? formData.frequenciaDiasSemana : undefined,
       orcamento: parseFloat(formData.orcamento) || 0,
+      etapas,
     };
 
     await onSubmit(payload);

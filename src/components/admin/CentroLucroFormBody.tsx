@@ -32,6 +32,7 @@ export interface CentroLucro {
   parentId: string | null;
   dataCadastro: string;
   usuarioCadastro: string;
+  unidadeIds?: string[];
 }
 
 interface UnidadeNegocio {

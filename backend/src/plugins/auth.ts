@@ -4,6 +4,7 @@ import type { FastifyReply, FastifyRequest, preHandlerHookHandler } from 'fastif
 import type { UserRole } from '@prisma/client';
 import { AuthError, AuthService } from '../modules/auth/auth.service.js';
 import { AccessError } from '../modules/common/access.js';
+import { BadRequestError } from '../modules/common/errors.js';
 import { ACCESS_COOKIE } from '../modules/auth/routes/index.js';
 import { tryAuthenticateInternalToken } from './internal-auth.js';
 
@@ -61,7 +62,7 @@ export async function authErrorHandler(error: unknown, request: FastifyRequest, 
     return reply.status(400).send({ message: 'Payload invalido', issues: error.flatten(), correlationId: request.correlationId });
   }
 
-  if (error instanceof AuthError || error instanceof AccessError) {
+  if (error instanceof AuthError || error instanceof AccessError || error instanceof BadRequestError) {
     request.log.warn({ correlationId: request.correlationId, message: error.message }, 'domain_error');
     return reply.status(error.statusCode).send({ message: error.message, correlationId: request.correlationId });
   }

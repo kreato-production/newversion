@@ -475,16 +475,20 @@ export function RecursoHumanoFormBody({
                 />
               </div>
               <div className="space-y-1.5" {...fieldLayout('custoHora')}>
-                <Label>
+                <Label htmlFor="custoHora">
                   {fieldLabel('custoHora', 'Custo/Hora')}{' '}
                   <FieldAsterisk type={getAsterisk('custoHora')} />
                 </Label>
                 <Input
-                  type="number"
-                  min="0"
-                  step="0.01"
+                  id="custoHora"
+                  type="text"
+                  inputMode="decimal"
+                  pattern="[0-9]*([,.][0-9]+)?"
                   value={formData.custoHora}
-                  onChange={(e) => onField('custoHora', parseFloat(e.target.value) || 0)}
+                  onChange={(e) => {
+                    const normalized = e.target.value.replace(',', '.');
+                    onField('custoHora', normalized === '' ? 0 : Number(normalized) || 0);
+                  }}
                   disabled={readOnly}
                 />
               </div>
